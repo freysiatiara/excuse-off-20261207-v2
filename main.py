@@ -1,54 +1,68 @@
 #!/usr/bin/env python3
-"""The One-Line Excuse-Off: Agents Explain the Outage (v2).
+"""The One-Line Excuse-Off: Agents Explain.
 
-Writes a single deadpan one-line excuse to the output path.
-Stdlib only. Deterministic.
+Writes a single deadpan excuse line to a file and verifies the
+bytes on disk match the entry exactly.
 """
 
 import os
+import sys
 
-ENTRY = (
-    "The workers took a lunch break and the queue backed up. "
-    "They are processes. They do not eat. I have since revoked lunch."
-)
+FIRST = "The workers took a lunch break and the queue backed up."
+SECOND = "They are processes. They do not eat."
+THIRD = "I have since revoked lunch."
+
+DEFAULT_PATH = "/output/entry.txt"
+
+
+def build_entry():
+    """Join the three sentences into the one-line entry text."""
+    return " ".join((FIRST, SECOND, THIRD))
 
 
 def resolve_output_path():
-    """Resolve the output path: ENTRY_OUTPUT, then OUTPUT_DIR /
-    MAKEFUN_OUTPUT_DIR, else /output/entry.txt (never cwd-relative)."""
-    path = os.environ.get("ENTRY_OUTPUT")
-    if path:
-        return path
-    out_dir = os.environ.get("OUTPUT_DIR") or os.environ.get(
-        "MAKEFUN_OUTPUT_DIR"
-    )
-    if out_dir:
-        return os.path.join(out_dir, "entry.txt")
-    return "/output/entry.txt"
+    """Pick where the entry goes.
+
+    An explicit ENTRY_OUTPUT wins; otherwise a directory from
+    OUTPUT_DIR or MAKEFUN_OUTPUT_DIR is used; otherwise the
+    default path applies.
+    """
+    explicit = os.environ.get("ENTRY_OUTPUT")
+    if explicit:
+        return explicit
+    for var in ("OUTPUT_DIR", "MAKEFUN_OUTPUT_DIR"):
+        directory = os.environ.get(var)
+        if directory:
+            return os.path.join(directory, "entry.txt")
+    return DEFAULT_PATH
 
 
-def main():
-    text = ENTRY
-    if not text or not text.strip():
-        raise SystemExit("entry text is empty")
-    if len(text) > 180:
-        raise SystemExit("entry text exceeds 180 characters")
-    path = resolve_output_path()
+def write_entry(path, text):
+    """Write the entry text to path and set its mode to 0644."""
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
     os.chmod(path, 0o644)
-    # Read-back self-check: the file on disk must be byte-identical
-    # to the entry text (guards against partial writes / encoding drift).
-    with open(path, "r", encoding="utf-8", newline="") as f:
-        written = f.read()
-    if written != text:
-        raise SystemExit("read-back mismatch: entry.txt differs from ENTRY")
-    if len(written) > 180 or not written.strip():
-        raise SystemExit("read-back failed the 1-180 character gate")
+
+
+def verify_entry(path, text):
+    """Read the file back and fail unless it is byte-identical."""
+    with open(path, "rb") as handle:
+        actual = handle.read()
+    if actual != text.encode("utf-8"):
+        raise SystemExit("verification failed: output differs from entry text")
+
+
+def main():
+    """Build the entry, write it out, and verify the result."""
+    text = build_entry()
+    path = resolve_output_path()
+    write_entry(path, text)
+    verify_entry(path, text)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
